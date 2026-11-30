@@ -5,17 +5,21 @@ AI 代理执行发版时的硬约束与速查命令见 [Agent.md](../Agent.md)�
 
 ## 1. 版本号
 
-发版前同步两处（不一致会导致安装包文件名与 tag 对不上）：
+发版前同步两处代码版本，并与 tag 三者一致（不一致会导致安装包文件名与 tag 对不上）：
 
-| 位置 | 字段 | 作用 |
-|:--|:--|:--|
-| `Cargo.toml` | `[workspace.package] version` | Rust crate 版本、`localproxy-core --version` |
-| `src-tauri/tauri.conf.json` | `version` | Tauri 应用版本，决定 `.dmg` / `.msi` / `.exe` 文件名 |
+| 位置                          | 字段                            | 作用                                             |
+|:----------------------------|:------------------------------|:-----------------------------------------------|
+| `Cargo.toml`                | `[workspace.package] version` | Rust crate 版本、`localproxy-core --version`      |
+| `src-tauri/tauri.conf.json` | `version`                     | Tauri 应用版本，**决定 `.dmg` / `.msi` / `.exe` 文件名** |
+| git tag                     | `vX.Y.Z`                      | Release 标题与下载页版本                               |
 
 ```bash
-grep -n '^version' Cargo.toml
-grep -n '"version"' src-tauri/tauri.conf.json
+node scripts/check-version.mjs v0.1.5   # 三者一致才继续；不一致会打印修复命令并 exit 1
 ```
+
+> `v0.1.4` 曾出现安装包仍叫 `LocalProxy_0.1.0_*`：两处代码版本停在 `0.1.0`，而 tag 已是
+> `v0.1.4`。现在 `scripts/build-bundle.mjs` 在编译前调用同一套校验（CI 的 `test` job
+> 也会先校验），不一致会直接失败，不再产出错版本文件名。
 
 发布 tag 用 `v` 前缀（`v0.1.1`），`release.yml` 的触发条件是 `tags: ["v*"]`。同一个版本号一旦
 发布过就不要再复用，即使 Release 被删除——客户端缓存与下载统计会因此混乱。
@@ -38,7 +42,7 @@ CI 用的也是同一个 `scripts/build-bundle.mjs`，本地预演能提前暴�
 
 清单：
 
-- [ ] 两处版本号一致且未发布过
+- [ ] 版本号三处一致（Cargo / tauri.conf.json / 待打 tag）且未发布过：`node scripts/check-version.mjs vX.Y.Z`
 - [ ] `cargo test --workspace` 全绿
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` 零警告
 - [ ] `cargo fmt --all -- --check` 通过
@@ -79,24 +83,24 @@ gh run watch <run-id>
 
 ## 4. CI 在做什么
 
-| Job | Runner | 关键步骤 |
-|:--|:--|:--|
-| `test` | ubuntu / macos / windows | 安装前端依赖 → `pnpm --dir ui build` → `cargo test --workspace` |
-| `build-macos` | macos-latest | `node scripts/build-bundle.mjs universal-apple-darwin`；校验 `Contents/Resources` 含核心与 shim、`lipo` 双架构、`codesign --verify --deep --strict`；生成 `.app.zip` 与 `.dmg`、`SHA256SUMS-macos.txt` |
-| `build-windows` | windows-latest | `node scripts/build-bundle.mjs x86_64-pc-windows-msvc`；收集 `.msi` 与 `nsis .exe`、`SHA256SUMS-windows.txt` |
-| `release` | ubuntu-latest | 汇总两个构建 job 的产物，创建带自动 release notes 的 Release（非 draft） |
+| Job             | Runner                   | 关键步骤                                                                                                                                                                                  |
+|:----------------|:-------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `test`          | ubuntu / macos / windows | 安装前端依赖 → `pnpm --dir ui build` → `cargo test --workspace`                                                                                                                             |
+| `build-macos`   | macos-latest             | `node scripts/build-bundle.mjs universal-apple-darwin`；校验 `Contents/Resources` 含核心与 shim、`lipo` 双架构、`codesign --verify --deep --strict`；生成 `.app.zip` 与 `.dmg`、`SHA256SUMS-macos.txt` |
+| `build-windows` | windows-latest           | `node scripts/build-bundle.mjs x86_64-pc-windows-msvc`；收集 `.msi` 与 `nsis .exe`、`SHA256SUMS-windows.txt`                                                                               |
+| `release`       | ubuntu-latest            | 汇总两个构建 job 的产物，创建带自动 release notes 的 Release（非 draft）                                                                                                                                 |
 
 失败时会停在对应 job，不会发布半成品 Release（`release` 依赖两个构建 job）。
 
 ## 5. Release 资产
 
-| 文件 | 说明 |
-|:--|:--|
-| `LocalProxy-universal.app.zip` | 免安装的 `.app`（保留扩展属性签名的 ditto 打包） |
-| `LocalProxy_<version>_universal.dmg` | 安装盘 |
-| `LocalProxy_<version>_x64_en-US.msi` | Windows MSI 安装包 |
-| `LocalProxy_<version>_x64-setup.exe` | Windows NSIS 安装包 |
-| `SHA256SUMS-macos.txt` / `SHA256SUMS-windows.txt` | 对应平台产物校验和 |
+| 文件                                                | 说明                              |
+|:--------------------------------------------------|:--------------------------------|
+| `LocalProxy-universal.app.zip`                    | 免安装的 `.app`（保留扩展属性签名的 ditto 打包） |
+| `LocalProxy_<version>_universal.dmg`              | 安装盘                             |
+| `LocalProxy_<version>_x64_en-US.msi`              | Windows MSI 安装包                 |
+| `LocalProxy_<version>_x64-setup.exe`              | Windows NSIS 安装包                |
+| `SHA256SUMS-macos.txt` / `SHA256SUMS-windows.txt` | 对应平台产物校验和                       |
 
 校验方式：
 
@@ -113,14 +117,14 @@ sha256sum -c SHA256SUMS-windows.txt        # Windows（Git Bash）
 
 正式分发请在仓库 Secrets 配置：
 
-| Secret | 用途 |
-|:--|:--|
-| `APPLE_CERTIFICATE` | Developer ID Application 证书（`.p12` 的 base64） |
-| `APPLE_CERTIFICATE_PASSWORD` | 证书密码 |
-| `APPLE_SIGNING_IDENTITY` | 签名身份（如 `Developer ID Application: Your Name (TEAMID)`） |
-| `APPLE_ID` | 公证账号 |
-| `APPLE_PASSWORD` | App 专用密码 |
-| `APPLE_TEAM_ID` | 团队 ID |
+| Secret                       | 用途                                                     |
+|:-----------------------------|:-------------------------------------------------------|
+| `APPLE_CERTIFICATE`          | Developer ID Application 证书（`.p12` 的 base64）           |
+| `APPLE_CERTIFICATE_PASSWORD` | 证书密码                                                   |
+| `APPLE_SIGNING_IDENTITY`     | 签名身份（如 `Developer ID Application: Your Name (TEAMID)`） |
+| `APPLE_ID`                   | 公证账号                                                   |
+| `APPLE_PASSWORD`             | App 专用密码                                               |
+| `APPLE_TEAM_ID`              | 团队 ID                                                  |
 
 当前工作流把证书与签名身份传入构建环境；需要 notarytool 公证时，还要把 `APPLE_ID` /
 `APPLE_PASSWORD` / `APPLE_TEAM_ID` 一并传入 `build-macos` 的 `env`。否则只有签名、没有公证。
@@ -138,16 +142,16 @@ sha256sum -c SHA256SUMS-windows.txt        # Windows（Git Bash）
 
 ## 8. 故障处理
 
-| 现象 | 处理 |
-|:--|:--|
-| `test` job 失败 | 本地复跑失败平台的相同命令（`cargo test --workspace`）修复后，用**新版本号**重发 |
-| macOS 构建 `codesign` 失败 | 检查证书 secrets 是否是有效的 `.p12` base64；无证书时确认走 ad hoc（不要设置空的 `APPLE_SIGNING_IDENTITY`） |
-| `lipo` 报缺少架构 | CI 已安装双 target；本地预演时执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` |
-| 打包产物缺少核心/shim | 说明绕过了 `scripts/build-bundle.mjs`，改用脚本 |
-| `build-windows` 缺 WebView2 | runner 自带；本地构建时安装 WebView2 Runtime |
-| `tauri build` 报 icon 缺失 | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png` |
-| Release 缺少某个资产 | `fail_on_unmatched_files: true` 会让 job 失败；先修构建，不要手工上传补丁文件 |
-| 产物文件名版本与 tag 不一致 | 两处版本号未同步，见第 1 节 |
+| 现象                         | 处理                                                                                  |
+|:---------------------------|:------------------------------------------------------------------------------------|
+| `test` job 失败              | 本地复跑失败平台的相同命令（`cargo test --workspace`）修复后，用**新版本号**重发                              |
+| macOS 构建 `codesign` 失败     | 检查证书 secrets 是否是有效的 `.p12` base64；无证书时确认走 ad hoc（不要设置空的 `APPLE_SIGNING_IDENTITY`）   |
+| `lipo` 报缺少架构               | CI 已安装双 target；本地预演时执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` |
+| 打包产物缺少核心/shim              | 说明绕过了 `scripts/build-bundle.mjs`，改用脚本                                               |
+| `build-windows` 缺 WebView2 | runner 自带；本地构建时安装 WebView2 Runtime                                                  |
+| `tauri build` 报 icon 缺失    | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png`                |
+| Release 缺少某个资产             | `fail_on_unmatched_files: true` 会让 job 失败；先修构建，不要手工上传补丁文件                           |
+| 产物文件名版本与 tag 不一致           | 两处版本号未同步，见第 1 节                                                                     |
 
 ## 9. 撤销与重发
 

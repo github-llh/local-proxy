@@ -16,12 +16,12 @@
 
 ## 1. 固定坐标
 
-| 项目 | 值 |
-|:--|:--|
-| 仓库 | `https://github.com/github-llh/local-proxy` |
-| 主工作流 | [.github/workflows/release.yml](.github/workflows/release.yml) |
-| 构建脚本 | [scripts/build-bundle.mjs](scripts/build-bundle.mjs) |
-| 版本号位置 | `Cargo.toml` 的 `[workspace.package] version` + `src-tauri/tauri.conf.json` 的 `version` |
+| 项目    | 值                                                                                                                                                 |
+|:------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
+| 仓库    | `https://github.com/github-llh/local-proxy`                                                                                                       |
+| 主工作流  | [.github/workflows/release.yml](.github/workflows/release.yml)                                                                                    |
+| 构建脚本  | [scripts/build-bundle.mjs](scripts/build-bundle.mjs)                                                                                              |
+| 版本号位置 | `Cargo.toml` 的 `[workspace.package] version` + `src-tauri/tauri.conf.json` 的 `version`（必须与 tag 三方一致，用 `node scripts/check-version.mjs vX.Y.Z` 校验） |
 
 ## 2. 执行步骤
 
@@ -32,11 +32,13 @@ git status --short                       # 应为干净工作区
 export PATH="$HOME/.cargo/bin:$PATH"
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui build
+node scripts/check-version.mjs            # 两处代码版本一致
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 2.2 同步两处版本号，确认该版本从未发布过
+# 2.2 同步两处版本号并更新 Cargo.lock，确认该版本从未发布过
+#     node scripts/check-version.mjs <待打 tag> 必须通过；CI 的 test job 也会校验
 
 # 2.3 触发发布
 git tag -a v0.1.1 -m "Release v0.1.1"
@@ -71,20 +73,21 @@ node scripts/build-bundle.mjs x86_64-pc-windows-msvc         # Windows（需在 
 
 ## 4. 细节去哪看
 
-| 需要 | 文档 |
-|:--|:--|
-| 版本号、检查清单、CI job、产物清单、发布后验证、回滚 | [docs/RELEASE.md](docs/RELEASE.md) |
-| 依赖、开发构建、打包命令、产物路径、自检、构建故障 | [docs/BUILD.md](docs/BUILD.md) |
-| 签名与公证的 secret 列表 | [docs/RELEASE.md](docs/RELEASE.md#6-签名与公证) |
-| 运行时问题（注入失败、端口、单实例、日志） | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
+| 需要                            | 文档                                                 |
+|:------------------------------|:---------------------------------------------------|
+| 版本号、检查清单、CI job、产物清单、发布后验证、回滚 | [docs/RELEASE.md](docs/RELEASE.md)                 |
+| 依赖、开发构建、打包命令、产物路径、自检、构建故障     | [docs/BUILD.md](docs/BUILD.md)                     |
+| 签名与公证的 secret 列表              | [docs/RELEASE.md](docs/RELEASE.md#6-签名与公证)         |
+| 运行时问题（注入失败、端口、单实例、日志）         | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 
 ## 5. 常见失败（速查）
 
-| 现象 | 处理 |
-|:--|:--|
-| `test` job 失败 | 本地复跑同命令修复后，用新版本号重发 |
-| macOS `codesign` 失败 | 检查证书 secret 是否为有效 `.p12` base64；无证书时不要设置空的 `APPLE_SIGNING_IDENTITY` |
-| 打包产物缺核心/shim | 绕过了 `scripts/build-bundle.mjs` |
-| `tauri build` 报 icon 缺失 | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png` |
-| 产物文件名版本与 tag 不一致 | 两处版本号未同步 |
-| CI 的 ubuntu job 报 `dead_code` / `unused dependency`，macOS 本地却通过 | 平台专用代码未收敛到 cfg 作用域；本地跑 `scripts/check-linux-cfg.sh` 复现 |
+| 现象                                                              | 处理                                                                                  |
+|:----------------------------------------------------------------|:------------------------------------------------------------------------------------|
+| `test` job 失败                                                   | 本地复跑同命令修复后，用新版本号重发                                                                  |
+| macOS `codesign` 失败                                             | 检查证书 secret 是否为有效 `.p12` base64；无证书时不要设置空的 `APPLE_SIGNING_IDENTITY`                 |
+| 打包产物缺核心/shim                                                    | 绕过了 `scripts/build-bundle.mjs`                                                      |
+| `tauri build` 报 icon 缺失                                         | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png`                |
+| 打包脚本报「版本号校验失败」                                                  | 同步 `Cargo.toml` 与 `src-tauri/tauri.conf.json`，跑 `cargo check --workspace` 更新锁文件后再提交 |
+| 产物文件名版本与 tag 不一致                                                | 两处版本号未同步                                                                            |
+| CI 的 ubuntu job 报 `dead_code` / `unused dependency`，macOS 本地却通过 | 平台专用代码未收敛到 cfg 作用域；本地跑 `scripts/check-linux-cfg.sh` 复现                              |

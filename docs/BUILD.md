@@ -5,12 +5,12 @@
 
 ## 1. 前置依赖
 
-| 依赖 | 版本 / 说明 |
-|:--|:--|
-| Rust | stable（本仓库在 1.100 上验证）；工具链通常在 `~/.cargo/bin`，非登录 shell 需 `export PATH="$HOME/.cargo/bin:$PATH"` |
-| Node.js | 22+ |
-| pnpm | 10（`ui/pnpm-lock.yaml` 锁定依赖） |
-| 平台构建依赖 | macOS：Xcode Command Line Tools；Windows：MSVC Build Tools + WebView2（Win10/11 自带）；Linux 仅用于 `cargo test`/`cargo clippy`，见 `.github/workflows/ci.yml` |
+| 依赖      | 版本 / 说明                                                                                                                                            |
+|:--------|:---------------------------------------------------------------------------------------------------------------------------------------------------|
+| Rust    | stable（本仓库在 1.100 上验证）；工具链通常在 `~/.cargo/bin`，非登录 shell 需 `export PATH="$HOME/.cargo/bin:$PATH"`                                                    |
+| Node.js | 22+                                                                                                                                                |
+| pnpm    | 10（`ui/pnpm-lock.yaml` 锁定依赖）                                                                                                                       |
+| 平台构建依赖  | macOS：Xcode Command Line Tools；Windows：MSVC Build Tools + WebView2（Win10/11 自带）；Linux 仅用于 `cargo test`/`cargo clippy`，见 `.github/workflows/ci.yml` |
 
 macOS universal 打包额外需要两个 Rust target：
 
@@ -35,16 +35,20 @@ pnpm --dir ui install --frozen-lockfile
 3. macOS 上对二者做 `codesign --sign -`（无证书时的 ad hoc）；
 4. 以 `--config` 注入 `bundle.active=true` 与 `bundle.resources`，再调用 `tauri build`。
 
+打包开始前还会做版本校验：`Cargo.toml`、`src-tauri/tauri.conf.json` 与 `RELEASE_VERSION`
+（CI 传 tag；本地可传 `--version=0.1.5`）必须一致，否则**不编译直接失败**；打包完成后
+再断言 `dmg` / `msi` / `nsis` 文件名包含该版本，避免出现 `LocalProxy_0.1.0_*.dmg` 这类错名产物。
+
 因此**直接运行 `tauri build` 打出来的 `.app` 会缺少 `Contents/Resources/localproxy-core` 和
 `liblocalproxy_shim_macos.dylib`**，安装后无法启动被代理应用。始终用脚本打包。
 
 脚本参数：
 
-| 参数 | 用途 |
-|:--|:--|
-| `universal-apple-darwin` | macOS 双架构（默认打 `app` + `dmg`） |
-| `aarch64-apple-darwin` | macOS Apple Silicon 单架构（更快） |
-| `x86_64-apple-darwin` | macOS Intel 单架构 |
+| 参数                       | 用途                              |
+|:-------------------------|:--------------------------------|
+| `universal-apple-darwin` | macOS 双架构（默认打 `app` + `dmg`）    |
+| `aarch64-apple-darwin`   | macOS Apple Silicon 单架构（更快）     |
+| `x86_64-apple-darwin`    | macOS Intel 单架构                 |
 | `x86_64-pc-windows-msvc` | Windows x64（默认打 `msi` + `nsis`） |
 
 可选第二个参数覆盖 bundle 类型，例如只出 `.app` 不出 dmg：
@@ -137,10 +141,10 @@ node scripts/build-bundle.mjs x86_64-pc-windows-msvc
 
 ### 4.1 产物位置
 
-| 平台 | 路径 |
-|:--|:--|
-| macOS 应用 | `target/universal-apple-darwin/release/bundle/macos/LocalProxy.app` |
-| macOS 安装盘 | `target/universal-apple-darwin/release/bundle/dmg/*.dmg` |
+| 平台          | 路径                                                                        |
+|:------------|:--------------------------------------------------------------------------|
+| macOS 应用    | `target/universal-apple-darwin/release/bundle/macos/LocalProxy.app`       |
+| macOS 安装盘   | `target/universal-apple-darwin/release/bundle/dmg/*.dmg`                  |
 | Windows 安装包 | `target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi`、`.../nsis/*.exe` |
 
 单架构构建把 `universal-apple-darwin` 换成对应 target 即可。
@@ -188,11 +192,11 @@ xattr -dr com.apple.quarantine /Applications/LocalProxy.app
 
 ## 5. 配置与数据位置
 
-| 平台 | 默认目录 |
-|:--|:--|
-| macOS | `~/Library/Application Support/local-proxy/` |
-| Windows | `%APPDATA%\local-proxy\` |
-| Linux | `$XDG_CONFIG_HOME/local-proxy/`，未设置时 `~/.config/local-proxy/` |
+| 平台      | 默认目录                                                          |
+|:--------|:--------------------------------------------------------------|
+| macOS   | `~/Library/Application Support/local-proxy/`                  |
+| Windows | `%APPDATA%\local-proxy\`                                      |
+| Linux   | `$XDG_CONFIG_HOME/local-proxy/`，未设置时 `~/.config/local-proxy/` |
 
 目录内容：`config.json`（配置，含 control token 与上游密码，权限 600）、`app.lock`（单实例锁）。
 环境变量 `LOCALPROXY_CONFIG_DIR` 可覆盖整个目录，用于并行多实例或测试：
@@ -203,16 +207,16 @@ LOCALPROXY_CONFIG_DIR=/tmp/lp-test "./LocalProxy.app/Contents/MacOS/localproxy-a
 
 ## 6. 常见构建问题
 
-| 现象 | 处理 |
-|:--|:--|
-| `tauri` 命令找不到 | 用 `ui/node_modules/.bin/tauri`，或在 `src-tauri` 目录下 `../ui/node_modules/.bin/tauri dev` |
-| `请先执行 pnpm --dir ui install --frozen-lockfile` | 前端依赖未装，或 lockfile 与 `package.json` 不一致 |
-| 打包出的 App 没有核心/shim | 直接跑了 `tauri build`，改用 `scripts/build-bundle.mjs` |
-| `lipo` 报缺少架构 | `rustup target add aarch64-apple-darwin x86_64-apple-darwin` |
-| macOS 注入失效、dyld 报错 | 开发模式忘记 `codesign -s -` shim；或目标 App 由 SIP / hardened runtime 保护 |
-| `tauri build` 报 icon 缺失 | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png` |
-| Windows 构建缺 WebView2 | 安装 Microsoft Edge WebView2 Runtime，或确认 runner 自带 |
-| 目标机器上「已损坏，无法打开」 | ad hoc 签名的预期行为，右键打开或清除 quarantine；正式分发需公证 |
+| 现象                                                             | 处理                                                                                                                |
+|:---------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------|
+| `tauri` 命令找不到                                                  | 用 `ui/node_modules/.bin/tauri`，或在 `src-tauri` 目录下 `../ui/node_modules/.bin/tauri dev`                             |
+| `请先执行 pnpm --dir ui install --frozen-lockfile`                 | 前端依赖未装，或 lockfile 与 `package.json` 不一致                                                                            |
+| 打包出的 App 没有核心/shim                                             | 直接跑了 `tauri build`，改用 `scripts/build-bundle.mjs`                                                                  |
+| `lipo` 报缺少架构                                                   | `rustup target add aarch64-apple-darwin x86_64-apple-darwin`                                                      |
+| macOS 注入失效、dyld 报错                                             | 开发模式忘记 `codesign -s -` shim；或目标 App 由 SIP / hardened runtime 保护                                                   |
+| `tauri build` 报 icon 缺失                                        | `cd src-tauri && ../ui/node_modules/.bin/tauri icon ../app-icon.png`                                              |
+| Windows 构建缺 WebView2                                           | 安装 Microsoft Edge WebView2 Runtime，或确认 runner 自带                                                                  |
+| 目标机器上「已损坏，无法打开」                                                | ad hoc 签名的预期行为，右键打开或清除 quarantine；正式分发需公证                                                                         |
 | 本地 macOS 通过、CI 的 Linux job 报 `dead_code` 或 `unused dependency` | 平台专用常量/依赖没收敛到 cfg 作用域；跑 `scripts/check-linux-cfg.sh` 复现，常量放进使用它的 `cfg` 块内，依赖移到 `[target.'cfg(...)'.dependencies]` |
 
 更多运行时问题见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。

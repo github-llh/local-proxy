@@ -36,6 +36,8 @@ jobs:
           cache-dependency-path: ui/pnpm-lock.yaml
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui build
+      - name: 校验版本号与 tag 一致
+        run: node scripts/check-version.mjs "${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}"
       - run: cargo test --workspace
 
   build-macos:
@@ -62,6 +64,8 @@ jobs:
       - name: 构建 universal 二进制
         run: node scripts/build-bundle.mjs universal-apple-darwin
         env:
+          # 产物名由 tauri.conf.json.version 决定；这里把 tag 版本传进去做一致性校验
+          RELEASE_VERSION: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
           # 未配置证书时使用打包脚本提供的 ad hoc 签名。
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -107,6 +111,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: 构建
         run: node scripts/build-bundle.mjs x86_64-pc-windows-msvc
+        env:
+          RELEASE_VERSION: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
       - name: 收集产物
         shell: bash
         run: |
