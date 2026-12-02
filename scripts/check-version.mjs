@@ -12,6 +12,8 @@
 //   RELEASE_VERSION=v0.1.5 node scripts/check-version.mjs
 //
 // CI 的 build-bundle.mjs 会调用同一套函数，版本不一致时在编译前直接失败。
+// 注意：build-bundle.mjs 的第一个位置参数是 target，其期望版本只来自
+// `--version=` 标志或 `RELEASE_VERSION` 环境变量（release.yml 注入 git tag）。
 
 import {existsSync, readFileSync} from "node:fs";
 import {join, resolve} from "node:path";
@@ -50,11 +52,21 @@ export function normalizeVersion(raw) {
         .replace(/^v/i, "");
 }
 
-/** 期望版本：`--version=` > 第一个位置参数 > `RELEASE_VERSION`。 */
-export function resolveExpected(argv = [], env = {}) {
+/**
+ * 期望版本：`--version=`（从 argv 解析）> 显式传入的 positional > `RELEASE_VERSION`。
+ *
+ * positional 必须由调用方显式给出——不同入口的位置参数语义不同
+ * （check-version.mjs CLI 是版本号，build-bundle.mjs 是 target 三元组），
+ * 不能共用"第一个位置参数就是版本号"的隐式约定，否则 build-bundle.mjs
+ * 会把 target 当版本号送进校验（v0.1.5 CI 事故的根源）。
+ *
+ * @param {{argv?: string[], positional?: string, env?: Record<string, string|undefined>}} input
+ */
+export function resolveExpected({argv = [], positional, env = {}} = {}) {
     const flag = argv.find((value) => value.startsWith("--version="));
-    const positional = argv.find((value) => !value.startsWith("-"));
-    return normalizeVersion(flag ? flag.slice("--version=".length) : positional ?? env.RELEASE_VERSION ?? "");
+    if (flag) return normalizeVersion(flag.slice("--version=".length));
+    if (positional) return normalizeVersion(positional);
+    return normalizeVersion(env.RELEASE_VERSION ?? "");
 }
 
 /**
@@ -76,7 +88,13 @@ export function verifyVersions({cargo, tauri, expected = ""}) {
 }
 
 function main() {
-    const expected = resolveExpected(process.argv.slice(2), process.env);
+    const argv = process.argv.slice(2);
+    const expected = resolveExpected({
+        argv,
+        // CLI 的第一个位置参数是版本号（见文件头用法），显式传给解析器
+        positional: argv.find((value) => !value.startsWith("-")),
+        env: process.env,
+    });
     const cargo = readCargoVersion();
     const tauri = readTauriVersion();
     const problems = verifyVersions({cargo, tauri, expected});

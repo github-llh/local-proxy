@@ -1,5 +1,5 @@
 import {execFileSync} from "node:child_process";
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync} from "node:fs";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
@@ -18,7 +18,10 @@ if ((!mac || process.platform !== "darwin") && (!windows || process.platform !==
 
 // 版本一致性必须在编译前校验：产物名由 tauri.conf.json.version 决定，
 // 而 Release tag 来自 git tag。两者不一致时宁可让 CI 直接红，也不要产出错名安装包。
-const expectedVersion = resolveExpected(argv, process.env);
+// 期望版本只来自 `--version=` 标志或 `RELEASE_VERSION`（CI 由 release.yml 注入 git tag）。
+// 第一个位置参数是 target 三元组，语义与 check-version.mjs CLI 的版本号参数不同，
+// 绝不能作为版本号候选传入 resolveExpected。
+const expectedVersion = resolveExpected({argv, env: process.env});
 const problems = verifyVersions({
     cargo: readCargoVersion(root),
     tauri: readTauriVersion(root),
@@ -62,12 +65,18 @@ for (const arch of targets) {
 }
 
 const bundle = {active: true, resources: {}};
-const resourceDir = join(targetDir, target, "localproxy-resources");
-mkdirSync(resourceDir, {recursive: true});
+// lipo 中转目录仅 universal 构建需要；用唯一临时路径避免同 target 多实例
+// 并行构建（本地多终端、CI 并发重跑）互踩中间产物，打包结束后清理。
+const needsLipo = targets.length > 1;
+let resourceDir = null;
+if (needsLipo) {
+    mkdirSync(join(targetDir, target), {recursive: true});
+    resourceDir = mkdtempSync(join(targetDir, target, "localproxy-resources-"));
+}
 for (const name of [core, shim]) {
     const inputs = targets.map(arch => join(targetDir, arch, "release", name));
     let source = inputs[0];
-    if (targets.length > 1) {
+    if (needsLipo) {
         source = join(resourceDir, name);
         rmSync(source, {force: true});
         execFileSync("lipo", ["-create", ...inputs, "-output", source], {stdio: "inherit"});
@@ -79,10 +88,18 @@ for (const name of [core, shim]) {
 }
 
 const bundles = requestedBundles ?? (mac ? "app,dmg" : "msi,nsis");
-execFileSync(process.execPath, [tauriCli, "build", "--target", target, "--bundles", bundles,
-    "--config", JSON.stringify({bundle}), "--", "--locked"], {
-    cwd: tauriDir, env, stdio: "inherit",
-});
+try {
+    execFileSync(process.execPath, [tauriCli, "build", "--target", target, "--bundles", bundles,
+        "--config", JSON.stringify({bundle}), "--", "--locked"], {
+        cwd: tauriDir, env, stdio: "inherit",
+    });
+} finally {
+    // 无论打包成功或失败都清理中转目录：tauri build 已结束（或中止），
+    // 不再引用这里的文件；失败残留只会浪费磁盘。
+    if (needsLipo) {
+        rmSync(resourceDir, {recursive: true, force: true});
+    }
+}
 
 // 打包器按 tauri.conf.json.version 命名 dmg/msi/nsis；这里再断言一次，
 // 防止配置被改回去或 bundler 行为变化后悄悄产出错版本文件。
