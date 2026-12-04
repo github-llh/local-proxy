@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, macos-latest, windows-latest ]
+        # 与 ci.yml 一致：macOS 用独立的 Intel 池，避开 macos-latest（arm64）
+        # 在免费公开仓库上的容量干旱；原因见 ci.yml 注释与 docs/RELEASE.md。
+        os: [ ubuntu-latest, macos-15-intel, windows-latest ]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -43,7 +45,9 @@ jobs:
   build-macos:
     name: 构建 macOS（universal）
     needs: test
-    runs-on: macos-latest
+    # universal 构建在 Intel 主机上交叉编译 arm64 + x86_64，不依赖 arm64 托管池；
+    # 这样发版不会因为 macos-latest 的 arm64 容量干旱而停在拿不到 runner 上。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

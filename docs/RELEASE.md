@@ -83,12 +83,21 @@ gh run watch <run-id>
 
 ## 4. CI 在做什么
 
-| Job             | Runner                   | 关键步骤                                                                                                                                                                                  |
-|:----------------|:-------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `test`          | ubuntu / macos / windows | 安装前端依赖 → `pnpm --dir ui build` → `cargo test --workspace`                                                                                                                             |
-| `build-macos`   | macos-latest             | `node scripts/build-bundle.mjs universal-apple-darwin`；校验 `Contents/Resources` 含核心与 shim、`lipo` 双架构、`codesign --verify --deep --strict`；生成 `.app.zip` 与 `.dmg`、`SHA256SUMS-macos.txt` |
-| `build-windows` | windows-latest           | `node scripts/build-bundle.mjs x86_64-pc-windows-msvc`；收集 `.msi` 与 `nsis .exe`、`SHA256SUMS-windows.txt`                                                                               |
-| `release`       | ubuntu-latest            | 汇总两个构建 job 的产物，创建带自动 release notes 的 Release（非 draft）                                                                                                                                 |
+| Job             | Runner                            | 关键步骤                                                                                                                                                                                  |
+|:----------------|:----------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `test`          | ubuntu / macos-15-intel / windows  | 安装前端依赖 → `pnpm --dir ui build` → `cargo test --workspace`                                                                                                                             |
+| `build-macos`   | macos-15-intel                    | `node scripts/build-bundle.mjs universal-apple-darwin`；校验 `Contents/Resources` 含核心与 shim、`lipo` 双架构、`codesign --verify --deep --strict`；生成 `.app.zip` 与 `.dmg`、`SHA256SUMS-macos.txt` |
+| `build-windows` | windows-latest                    | `node scripts/build-bundle.mjs x86_64-pc-windows-msvc`；收集 `.msi` 与 `nsis .exe`、`SHA256SUMS-windows.txt`                                                                               |
+| `release`       | ubuntu-latest                     | 汇总两个构建 job 的产物，创建带自动 release notes 的 Release（非 draft）                                                                                                                                 |
+
+> **为什么 macOS 用 `macos-15-intel` 而不是 `macos-latest`**：`macos-latest` 现在指向
+> macOS 26 arm64，公开仓库免费托管池的 arm64 容量长期紧张。job 在约 15 分钟内拿不到
+> runner 时会被 GitHub 直接取消（`runner_name` 为空、annotation
+> `The job was not acquired by Runner of type hosted even after multiple attempts`），
+> 这个窗口无法通过 `timeout-minutes` 或 workflow 配置延长，表现为“代码全绿但 CI 红”。
+> `macos-15-intel` 是独立的 x64 硬件池（4C / 14G），不参与 arm64 池的排队；universal
+> 产物的 arm64 编译在 Intel 主机上通过 `aarch64-apple-darwin` 交叉构建完成。
+> arm64 运行期注入验证由本地 `scripts/e2e/inject-e2e.sh` 覆盖（开发机为 Apple Silicon）。
 
 失败时会停在对应 job，不会发布半成品 Release（`release` 依赖两个构建 job）。
 
