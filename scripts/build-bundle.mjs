@@ -1,8 +1,9 @@
 import {execFileSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
+import {verifyBundleArtifacts} from "./check-bundle.mjs";
 import {readCargoVersion, readTauriVersion, resolveExpected, verifyVersions} from "./check-version.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -101,15 +102,15 @@ try {
     }
 }
 
-// 打包器按 tauri.conf.json.version 命名 dmg/msi/nsis；这里再断言一次，
-// 防止配置被改回去或 bundler 行为变化后悄悄产出错版本文件。
+// 只校验本次请求的安装包：辅助脚本（如 bundle_dmg.sh）不是分发包，
+// 且请求的安装包缺失同样视为失败，不能因目录为空而静默通过。
 const bundleRoot = join(targetDir, target, "release", "bundle");
-for (const kind of ["dmg", "msi", "nsis"]) {
-    const dir = join(bundleRoot, kind);
-    if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) {
-        if (!name.includes(version)) {
-            throw new Error(`产物名不含版本 ${version}：${join(dir, name)}（检查 src-tauri/tauri.conf.json 的 version）`);
-        }
-    }
+const bundlesToVerify = bundles === "all" ? (mac ? "app,dmg" : "msi,nsis") : bundles;
+const bundleProblems = verifyBundleArtifacts({
+    bundleRoot,
+    version,
+    bundles: bundlesToVerify,
+});
+if (bundleProblems.length > 0) {
+    throw new Error(`产物校验失败：\n${bundleProblems.join("\n")}`);
 }
